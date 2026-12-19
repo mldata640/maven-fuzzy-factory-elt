@@ -2,35 +2,101 @@ version: 2
 
 models:
   - name: fct_daily_sales
-    description: "Métricas de ventas agregadas por día"
+    description: "Métricas de ventas por día: sesiones, pedidos, conversión, ingresos, margen y reembolsos."
     columns:
       - name: date
+        description: "Día (clave primaria)."
         tests:
           - unique
           - not_null
+      - name: total_sessions
+        description: "Sesiones del día."
+      - name: total_orders
+        description: "Pedidos del día."
       - name: conversion_rate
-        description: "Porcentaje de sesiones que convirtieron a órdenes"
+        description: "Porcentaje de sesiones que terminaron en pedido (0 a 100)."
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              max_value: 100
+      - name: revenue
+        description: "Ingresos brutos del día en dólares."
+      - name: margin
+        description: "Margen del día en dólares."
+      - name: refund_amount
+        description: "Importe reembolsado ese día en dólares."
+      - name: net_revenue
+        description: "Ingresos netos = revenue - refund_amount."
 
   - name: fct_channel_performance
-    description: "Performance por canal de marketing"
+    description: "Rendimiento por mes, fuente, campaña y dispositivo: sesiones, pedidos, conversión e ingresos."
     columns:
       - name: session_month
+        description: "Mes de las sesiones."
         tests:
           - not_null
+      - name: utm_source
+        description: "Fuente de tráfico."
+      - name: utm_campaign
+        description: "Campaña de marketing."
+      - name: device_type
+        description: "Tipo de dispositivo."
+      - name: sessions
+        description: "Sesiones del grupo."
+      - name: orders
+        description: "Pedidos del grupo."
       - name: conversion_rate
-        description: "Tasa de conversión del canal"
+        description: "Porcentaje de sesiones que terminaron en pedido."
+      - name: revenue
+        description: "Ingresos en dólares."
+      - name: revenue_per_session
+        description: "Ingreso promedio por sesión."
 
   - name: fct_product_performance
-    description: "Performance por producto"
+    description: "Rendimiento por producto en todo el período: unidades, ingresos, margen, ventas cruzadas y reembolsos."
     columns:
       - name: product_id
-        tests:
-          - not_null
-
-  - name: obt_orders_enriched
-    description: "One Big Table con órdenes y contexto completo"
-    columns:
-      - name: order_id
+        description: "ID del producto (clave primaria)."
         tests:
           - unique
           - not_null
+      - name: product_name
+        description: "Nombre del producto."
+      - name: units_sold
+        description: "Unidades vendidas."
+      - name: revenue
+        description: "Ingresos en dólares."
+      - name: margin_pct
+        description: "Margen como porcentaje de los ingresos."
+      - name: times_as_cross_sell
+        description: "Veces que se vendió como agregado a otro producto."
+      - name: refund_rate
+        description: "Porcentaje de unidades reembolsadas."
+
+  - name: obt_orders_enriched
+    description: "One Big Table: un pedido por fila con la sesión de origen, el producto principal, las ventas cruzadas y los reembolsos."
+    columns:
+      - name: order_id
+        description: "ID único del pedido (clave primaria)."
+        tests:
+          - unique
+          - not_null
+      - name: order_date
+        description: "Día del pedido."
+      - name: utm_source
+        description: "Fuente de la sesión que terminó en compra."
+      - name: device_type
+        description: "Dispositivo de la sesión que terminó en compra."
+      - name: primary_product_name
+        description: "Nombre del producto principal."
+      - name: refund_amount
+        description: "Importe reembolsado del pedido en dólares."
+      - name: net_revenue
+        description: "Ingreso neto = price_usd - refund_amount."
+      - name: order_tier
+        description: "Segmento por importe: High, Medium o Low Value."
+      - name: channel_group
+        description: "Canal agrupado: Google Search, Bing Search, Social Media, Direct u Other."
+        tests:
+          - accepted_values:
+              values: ['Google Search', 'Bing Search', 'Social Media', 'Direct', 'Other']

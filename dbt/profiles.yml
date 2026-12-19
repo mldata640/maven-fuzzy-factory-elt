@@ -2,6 +2,6 @@ maven_fuzzy_factory:
   outputs:
     dev:
       type: duckdb
-      path: "md:airbyte_curso"
+      path: "md:maven_fuzzy_factory"
       motherduck_token: "{{ env_var('MOTHERDUCK_TOKEN') }}"
   target: dev

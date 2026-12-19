@@ -21,12 +21,38 @@ AIRBYTE_PORT = int(os.getenv("AIRBYTE_PORT", 8000))
 AIRBYTE_CONNECTION_ID = os.getenv("AIRBYTE_CONNECTION_ID")
 AIRBYTE_USERNAME = os.getenv("AIRBYTE_USERNAME", "airbyte")
 AIRBYTE_PASSWORD = os.getenv("AIRBYTE_PASSWORD", "password")
+# Airbyte con abctl (1.x) no acepta usuario/contraseña en la API: se usa el token de aplicación
+# (Client-Id / Client-Secret de `abctl local credentials`). Si no están, se usa la autenticación básica.
+AIRBYTE_CLIENT_ID = os.getenv("AIRBYTE_CLIENT_ID")
+AIRBYTE_CLIENT_SECRET = os.getenv("AIRBYTE_CLIENT_SECRET")
 DBT_PROJECT_DIR = Path(__file__).parent.parent / "dbt"
 DBT_PROFILES_DIR = (
     DBT_PROJECT_DIR
     if (DBT_PROJECT_DIR / "profiles.yml").exists()
     else Path.home() / ".dbt"
 )
+
+
+class AirbyteTokenAuth(httpx.Auth):
+    """Token de aplicación de Airbyte; dura 15 min, se renueva cada 10 (los syncs largos lo superan)."""
+
+    def __init__(self, base_url: str):
+        self.base_url = base_url
+        self.token = None
+        self.obtained = 0.0
+
+    def auth_flow(self, request):
+        if self.token is None or time.time() - self.obtained > 600:
+            response = httpx.post(
+                f"{self.base_url}/applications/token",
+                json={"client_id": AIRBYTE_CLIENT_ID, "client_secret": AIRBYTE_CLIENT_SECRET},
+                timeout=30,
+            )
+            response.raise_for_status()
+            self.token = response.json()["access_token"]
+            self.obtained = time.time()
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        yield request
 
 
 @task(name="Extract and Load with Airbyte", retries=2, retry_delay_seconds=60)
@@ -37,7 +63,12 @@ def extract_and_load():
 
     logger.info(f"Iniciando sync de Airbyte para connection {AIRBYTE_CONNECTION_ID}")
 
-    with httpx.Client(timeout=30, auth=(AIRBYTE_USERNAME, AIRBYTE_PASSWORD)) as client:
+    if AIRBYTE_CLIENT_ID and AIRBYTE_CLIENT_SECRET:
+        auth = AirbyteTokenAuth(base_url)
+    else:
+        auth = (AIRBYTE_USERNAME, AIRBYTE_PASSWORD)
+
+    with httpx.Client(timeout=30, auth=auth) as client:
         response = client.post(
             f"{base_url}/connections/sync", json={"connectionId": AIRBYTE_CONNECTION_ID}
         )

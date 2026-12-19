@@ -1,0 +1,34 @@
+# Despliegues de Prefect para Maven Fuzzy Factory (servidor en ../prefect, UI http://localhost:4200).
+# Registrar/actualizar (desde ../prefect):
+#   docker compose exec -w /opt/maven worker prefect --no-prompt deploy --all
+name: maven-fuzzy-factory
+prefect-version: 3.9.6
+
+pull:
+  - prefect.deployments.steps.set_working_directory:
+      directory: /opt/maven
+
+deployments:
+  - name: ecommerce-daily
+    description: MySQL → Airbyte → MotherDuck (maven_fuzzy_factory) → dbt run + test
+    entrypoint: prefect/ecommerce_pipeline.py:ecommerce_pipeline
+    parameters:
+      run_extract: true
+      run_transform: true
+      run_tests: true
+      run_docs: false
+    schedules:
+      - cron: "0 6 * * *"
+        timezone: America/Argentina/Buenos_Aires
+    work_pool:
+      name: local-pool
+      job_variables:
+        env:
+          # dentro del worker, Airbyte está en el host (el .env dice localhost)
+          AIRBYTE_HOST: host.docker.internal
+
+  - name: dbt-only
+    description: Solo dbt (run + test), sin Airbyte. Ejecución manual.
+    entrypoint: prefect/ecommerce_pipeline.py:dbt_only_pipeline
+    work_pool:
+      name: local-pool

@@ -2,56 +2,135 @@ version: 2
 
 models:
   - name: stg_sessions
-    description: "Sesiones web limpiadas y estandarizadas"
+    description: "Sesiones web de la tienda, una fila por visita. Limpia la tabla cruda website_sessions: rellena la fuente y campaña faltantes y agrega fechas truncadas."
+    tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          min_value: 400000
     columns:
       - name: website_session_id
-        description: "ID único de la sesión"
+        description: "ID único de la sesión (clave primaria)."
         tests:
           - unique
           - not_null
+      - name: created_at
+        description: "Fecha y hora en que empezó la sesión."
+        tests:
+          - not_null
+      - name: user_id
+        description: "ID del visitante; se repite si vuelve en otra sesión."
+      - name: is_repeat_session
+        description: "Verdadero si el visitante ya había entrado antes."
       - name: utm_source
-        description: "Fuente de tráfico (nunca null, default 'direct')"
+        description: "Fuente de tráfico (gsearch, bsearch, socialbook o 'direct' si no venía de una campaña)."
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_in_set:
+              value_set: ['gsearch', 'bsearch', 'socialbook', 'direct']
+      - name: utm_campaign
+        description: "Campaña de marketing ('none' si no hubo campaña)."
         tests:
           - not_null
       - name: device_type
-        description: "Tipo de dispositivo"
+        description: "Tipo de dispositivo: mobile o desktop."
         tests:
           - accepted_values:
               values: ['mobile', 'desktop']
+      - name: session_date
+        description: "Día de la sesión."
+      - name: session_month
+        description: "Mes de la sesión (primer día del mes)."
 
   - name: stg_orders
-    description: "Órdenes limpiadas con margen calculado"
+    description: "Pedidos de la tienda, una fila por pedido, con el margen calculado y fechas truncadas."
     columns:
       - name: order_id
+        description: "ID único del pedido (clave primaria)."
         tests:
           - unique
           - not_null
-      - name: price_usd
+      - name: website_session_id
+        description: "Sesión en la que se hizo la compra."
         tests:
           - not_null
+          - relationships:
+              to: ref('stg_sessions')
+              field: website_session_id
+      - name: primary_product_id
+        description: "Producto principal del pedido."
+      - name: items_purchased
+        description: "Cantidad de artículos del pedido (1 o 2)."
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 1
+              max_value: 2
+      - name: price_usd
+        description: "Importe total del pedido en dólares."
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              min_value: 0
+              strictly: true
+      - name: cogs_usd
+        description: "Costo de los productos del pedido en dólares."
       - name: margin_usd
-        description: "Margen = price_usd - cogs_usd"
+        description: "Margen = price_usd - cogs_usd."
+      - name: order_date
+        description: "Día del pedido."
 
   - name: stg_order_items
-    description: "Items de órdenes con nombre de producto"
+    description: "Artículos de cada pedido, con el nombre del producto y su margen."
     columns:
       - name: order_item_id
+        description: "ID único del artículo (clave primaria)."
         tests:
           - unique
           - not_null
+      - name: order_id
+        description: "Pedido al que pertenece el artículo."
+        tests:
+          - relationships:
+              to: ref('stg_orders')
+              field: order_id
+      - name: product_id
+        description: "Producto vendido."
+      - name: product_name
+        description: "Nombre del producto."
+      - name: is_primary_item
+        description: "Verdadero si es el producto principal; falso si se agregó como venta cruzada."
+      - name: price_usd
+        description: "Precio del artículo en dólares."
+      - name: margin_usd
+        description: "Margen del artículo = price_usd - cogs_usd."
 
   - name: stg_pageviews
-    description: "Pageviews limpiados"
+    description: "Páginas vistas en cada sesión, una fila por página vista."
     columns:
       - name: website_pageview_id
+        description: "ID único de la página vista (clave primaria)."
         tests:
           - unique
           - not_null
+      - name: website_session_id
+        description: "Sesión en la que se vio la página."
+      - name: pageview_url
+        description: "Ruta de la página vista (por ejemplo /home, /cart)."
+        tests:
+          - dbt_expectations.expect_column_values_to_match_regex:
+              regex: "^/"
 
   - name: stg_refunds
-    description: "Reembolsos procesados"
+    description: "Reembolsos de artículos, una fila por reembolso."
     columns:
       - name: order_item_refund_id
+        description: "ID único del reembolso (clave primaria)."
         tests:
           - unique
           - not_null
+      - name: order_item_id
+        description: "Artículo reembolsado."
+      - name: order_id
+        description: "Pedido al que pertenece el artículo reembolsado."
+      - name: refund_amount_usd
+        description: "Importe devuelto en dólares."
+      - name: refund_date
+        description: "Día del reembolso."
